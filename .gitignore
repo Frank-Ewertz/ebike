@@ -1,0 +1,18 @@
+# Temporärer Referenz-Klon (bes3-workshop) – nicht deployen
+.tmp-bes3-ref/
+# Editor- & Systemdateien
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+# Laufzeit-Artefakte
+server-pid.txt
+domsmoke-out.log
+*.log
+node_modules/
+# Lokal gespeicherte Test-Berichte & Diagnose-Dumps (enthalten Seriennummern)
+*.pdf
+*.json
+# Lokaler Backup-Stand der Vorgängerversion (enthält alte Beispiel-/Werkstattdaten)
+index.backup.html
+

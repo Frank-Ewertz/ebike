@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f172a'/%3E%3Cpath d='M17.5 5 9 17h5l-1.5 10L21 14h-5l1.5-9z' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <title>eBike Werkstatt-Diagnose – BES3 WebUSB (inoffizielles Read-Only-Tool)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-title">
+        <div class="brand-row">
+          <h1 id="hdrTitle">eBike-Werkstattbericht</h1>
+          <span class="bes3-badge">BES3</span>
+        </div>
+        <p id="hdrSubtitle" class="subtitle">Werte per WebUSB auslesen</p>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnPrintTop" class="primary" title="Werkstatt-Prüfbericht drucken oder als PDF speichern">
+          Drucken / PDF
+        </button>
+        <button id="btnStatusPill" class="status-dot-btn" title="Zum WebUSB-Tab wechseln">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusLabel">Offline</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="tab-bar-wrap">
+    <nav class="tab-bar" aria-label="Berichtsbereiche">
+      <button class="tab-btn active" data-tab="tabOverview">Übersicht</button>
+      <button class="tab-btn" data-tab="tabStats">Statistiken</button>
+      <button class="tab-btn" data-tab="tabDiag">Diagnose</button>
+      <button class="tab-btn" data-tab="tabHist">Verlauf</button>
+      <button class="tab-btn" data-tab="tabBike">eBike &amp; Händler</button>
+      <button class="tab-btn" data-tab="tabUsb">WebUSB &amp; Sniffer</button>
+    </nav>
+  </div>
+
+  <main class="container">
+    <div class="action-strip">
+      <button id="btnConnectQuick" class="primary">USB-C verbinden</button>
+      <button id="btnPrintReport" title="Werkstatt-Prüfbericht drucken (Strg+P)">Bericht drucken</button>
+      <button id="btnDownloadPdf" title="2-seitigen A4-PDF-Bericht offline erzeugen (dynamisch, ohne externe Bibliotheken)">PDF-Bericht</button>
+      <button id="btnOpenEdit">Werte bearbeiten</button>
+      <button id="btnExportJson">JSON-Backup</button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: ÜBERSICHT                                                       -->
+    <!-- ===================================================================== -->
+    <section id="tabOverview" class="tab-panel active">
+      <div class="section-heading">
+        <h2>Übersicht</h2>
+        <span id="lblReportMeta">Stand: – (noch nicht ausgelesen)</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Gesamtstrecke</span>
+          </div>
+          <div id="ovTotalDistance" class="card-value">-- km</div>
+          <div id="ovOperatingTime" class="card-sub">Gesamtbetriebszeit: -- h (-- h mit Unterstützung)</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Serviceintervall</span>
+          </div>
+          <div id="ovServiceInterval" class="card-value">-- km</div>
+          <div class="card-sub">Verbleibende Strecke bis zur nächsten Inspektion</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Ladezustand des Akkus</span>
+            <span id="ovSohBadge" class="badge-info">SoH: -- %</span>
+          </div>
+          <div id="ovBatterySoc" class="card-value">-- %</div>
+          <div class="progress-track">
+            <div id="ovBatteryBar" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <div id="ovCapacity" class="card-sub">Kapazität: – (per USB-C auslesen)</div>
+          <div id="ovBatteryExtra" class="card-sub">Ladezyklen &amp; Spannung per USB-C auslesen</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Softwareversion</span>
+          </div>
+          <div id="ovSoftware" class="card-value medium">–</div>
+          <div class="card-sub">Update-Hinweis erscheint nach dem Auslesen</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Genereller Zustand</span>
+          </div>
+          <div id="ovGeneralState" class="card-value medium">–</div>
+          <div class="card-sub">Systemzustand nach Fehlerauslesung</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Fehler</span>
+            <span id="ovErrorBadge" class="badge-info">–</span>
+          </div>
+          <div id="ovErrors" class="card-value medium">–</div>
+          <div class="card-sub">Anzahl aktiver/historischer Meldungen mit Klartext</div>
+        </div>
+      </div>
+    </section>
+
+        <!-- ===================================================================== -->
+    <!-- TAB 2: eBIKE-STATISTIKEN                                               -->
+    <!-- ===================================================================== -->
+    <section id="tabStats" class="tab-panel">
+      <div class="section-heading">
+        <h2>eBike-Statistiken</h2>
+        <span id="stSince">seit: –</span>
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">Gefahrene Distanz</span>
+          <strong id="stTotalDist">-- km</strong>
+        </div>
+        <div id="barDist" class="stacked-bar" aria-label="Verteilung der Distanz nach Modus"></div>
+        <div id="gridDist" class="mode-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">Energieverbrauch (Unterstützungsmodi)</span>
+          <strong id="stModeEnergy">-- kWh</strong>
+        </div>
+        <div id="barEnergy" class="stacked-bar" aria-label="Verteilung des Energieverbrauchs nach Modus"></div>
+        <div id="gridEnergy" class="mode-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">Durchschnittlicher Energieverbrauch</span>
+          <strong id="stAvgConsumption">-- Wh/km</strong>
+        </div>
+        <div id="gridAvg" class="mode-grid" style="margin-top: 0.45rem;"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-label">Energieverbrauch (Antriebseinheit)</span>
+          <div id="stDriveEnergy" class="card-value">-- kWh</div>
+          <div id="stOtherEnergy" class="card-sub">Ohne Antriebseinheit (Licht/System): -- kWh</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Gesamter Energieverbrauch</span>
+          <div id="stTotalEnergy" class="card-value">-- kWh</div>
+          <div class="card-sub">Summe aus Antrieb und Nebenverbrauchern</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Betriebszeit mit Unterstützungsmodi</span>
+          <div id="stActiveHours" class="card-value">-- h</div>
+          <div class="card-sub">Aktive Motorunterstützung während der Fahrt</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Gesamtbetriebszeit</span>
+          <div id="stTotalHours" class="card-value">-- h</div>
+          <div class="card-sub">Gesamte Einschaltzeit des Systems</div>
+        </div>
+      </div>
+    </section>
+
+        <!-- ===================================================================== -->
+    <!-- TAB 3: LIVE-DIAGNOSE (BES3-PROTOKOLL)                                  -->
+    <!-- ===================================================================== -->
+    <section id="tabDiag" class="tab-panel">
+      <div class="section-heading">
+        <h2>Live-Diagnose (BES3)</h2>
+        <span id="dgMeta">Werte über das echte BES3-Protokoll (MCSP/MessageBus) oder den Demo-Modus auslesen</span>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <button id="btnPollAll" class="primary" disabled>Diagnose auslesen (BES3)</button>
+          <button id="btnDemoFrames" class="primary" title="Lädt generische Zufallswerte über die echte BES3-Protokoll-Pipeline (Mock-Transport: MCSP-Frames, Protobuf-Decoder, Dashboard/PDF)">Demo-Daten simulieren</button>
+          <button id="btnResetAll" title="Berichts- und Diagnosedaten vollständig leeren (neutraler Grundzustand)">Zurücksetzen</button>
+          <button id="btnHistSave" title="Aktuelle Akkuwerte in den lokalen Verlauf speichern">Messung speichern</button>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkAutoSave" />
+            Auto-Speichern
+          </label>
+        </div>
+        <p class="hint" style="margin:0.5rem 0 0">
+          Ohne E-Bike: „Demo-Daten simulieren“ lädt Zufallswerte über die echte BES3-Pipeline
+          (Mock-Transport beantwortet echte MCSP-Frames) – „Zurücksetzen“ leert alles wieder.
+        </p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">State of Health</span>
+            <span id="dgSohBadge" class="badge-info">n. a.</span>
+          </div>
+          <div id="dgSoh" class="card-value">–</div>
+          <div class="card-sub">Akkugesundheit laut Batterie-Management</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Ladezustand (SoC)</span>
+          </div>
+          <div id="dgSoc" class="card-value">–</div>
+          <div class="progress-track">
+            <div id="dgSocBar" class="progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Kapazität</span>
+          </div>
+          <div id="dgRemain" class="card-value">–</div>
+          <div id="dgRemainSub" class="card-sub">–</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Ladezyklen</span>
+          </div>
+          <div id="dgCycles" class="card-value">–</div>
+          <div class="card-sub">Vollständige Ladevorgänge</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Gesamtspannung</span>
+          </div>
+          <div id="dgVoltage" class="card-value">–</div>
+          <div class="card-sub">Akkupack (10S typ. 36 V)</div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Temperatur</span>
+          </div>
+          <div id="dgTemp" class="card-value">–</div>
+          <div class="card-sub">Akku-/BMS-Temperatur</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-label">Akku-Seriennummer</span>
+          <div id="dgSerial" class="card-value medium" style="font-family: var(--mono);">nicht ausgelesen</div>
+          <div class="field-group" style="margin-top: 0.4rem;">
+            <label for="inpSerialManual">Manuell eintragen (falls nicht ausgelesen, für Verlauf/Bericht)</label>
+            <input type="text" id="inpSerialManual" class="mono" placeholder="z. B. BY21C4471100A" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-label">Zellspannungen</span>
+          </div>
+          <div id="dgCellStats" class="card-sub">–</div>
+          <div id="dgCellGrid" class="cell-grid" style="margin-top: 0.45rem;"></div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Gesamtstrecke</span>
+          <div id="dgKm" class="card-value">–</div>
+          <div id="dgKmSub" class="card-sub">–</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Radumfang (eingestellt)</span>
+          <div id="dgWheel" class="card-value">–</div>
+          <div class="card-sub">Konfiguration des Antriebs</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Unterstützungsstufen-Profil</span>
+          <div id="dgProfiles" class="mode-grid" style="grid-template-columns: repeat(4, 1fr); margin-top: 0.4rem;"></div>
+        </div>
+
+        <div class="card">
+          <div class="grid-2" style="gap: 0.5rem;">
+            <div>
+              <span class="card-label">Firmware</span>
+              <div id="dgFw" class="card-value medium">–</div>
+            </div>
+            <div>
+              <span class="card-label">Hardware</span>
+              <div id="dgHw" class="card-value medium">–</div>
+            </div>
+          </div>
+          <div class="card-sub" style="margin-top: 0.4rem;">Antriebseinheit (Smart System)</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">Fehlerspeicher (aktiv &amp; historisch)</span>
+          <span id="dgErrBadge" class="badge-info">n. a.</span>
+        </div>
+        <div id="dgErrors" class="err-list"></div>
+        <p class="hint" style="margin:0.5rem 0 0">
+          Klartexte sind eine inoffizielle Zuordnung – im Dialog „Protokoll &amp; Fehlercodes bearbeiten“ anpassbar.
+        </p>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Frame-Statistik</span>
+        <div id="dgFrameInfo" class="frame-stats">Frames: 0 · CRC-Fehler: 0</div>
+        <div id="dgLastRaw" class="raw-hex-line" style="margin-top: 0.45rem;">–</div>
+      </div>
+    </section>
+
+        <!-- ===================================================================== -->
+    <!-- TAB 4: AKKU-VERLAUF (localStorage)                                     -->
+    <!-- ===================================================================== -->
+    <section id="tabHist" class="tab-panel">
+      <div class="section-heading">
+        <h2>Akku-Verlauf</h2>
+        <span>lokal im Browser gespeichert · nach Seriennummer gruppiert</span>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div class="field-group" style="min-width: 220px;">
+            <label for="histSerial">Akku (Seriennummer)</label>
+            <select id="histSerial"></select>
+          </div>
+          <button id="btnHistCsv" title="Messungen des gewählten Akkus als CSV exportieren">CSV-Export</button>
+          <button id="btnHistClear" class="danger" title="Alle Verlaufsmessungen löschen">Alles löschen</button>
+        </div>
+        <p id="histInfo" class="hint" style="margin:0.6rem 0 0;">Verlauf leer.</p>
+      </div>
+
+      <div class="card">
+        <div class="table-scroll">
+          <table class="data-table" id="histTable">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th class="num">SoC</th>
+                <th class="num">SoH</th>
+                <th class="num">Kapazität</th>
+                <th class="num">Δ Kap.</th>
+                <th class="num">Zyklen</th>
+                <th class="num">Δ Zyklen</th>
+                <th class="num">Spannung</th>
+                <th class="num">km</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="histTableBody"></tbody>
+          </table>
+        </div>
+        <p class="hint" style="margin:0.6rem 0 0">
+          Δ-Spalten vergleichen mit der ältesten Messung desselben Akkus – so siehst du Kapazitätsverlust
+          und Ladezyklen-Zuwachs über Monate. Werte bleiben beim Löschen der Browserdaten nicht erhalten
+          (JSON-Backup nutzen!).
+        </p>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 5: eBIKE & SYSTEMDATEN + WERKSTATT/NOTIZEN                         -->
+    <!-- ===================================================================== -->
+    <section id="tabBike" class="tab-panel">
+      <div class="section-heading">
+        <h2>eBike &amp; Systemdaten</h2>
+        <span>per WebUSB ausgelesen oder manuell erfasst</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-label">Marke &amp; Modell</span>
+          <div id="bkBrandModel" class="card-value medium">–</div>
+          <div id="bkProductLine" class="card-sub">Produktlinie: –</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">eBike-ID / Seriennummer</span>
+          <div id="bkId" class="card-value medium" style="font-family: var(--mono);">–</div>
+          <div id="bkLock" class="card-sub">Akkuschlossnummer: –</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Max. Unterstützungsgeschwindigkeit</span>
+          <div id="bkMaxSpeed" class="card-value medium">–</div>
+          <div class="card-sub">Pedelec-Standard (25 km/h Klasse)</div>
+        </div>
+
+        <div class="card">
+          <span class="card-label">Auslesedatum (zuletzt)</span>
+          <div id="bkDiagTool" class="card-value medium">–</div>
+          <div id="bkDiagVersion" class="card-sub">–</div>
+        </div>
+      </div>
+
+      <div class="section-heading">
+        <h2>Werkstatt &amp; Notizen</h2>
+        <span>optional · erscheint im Druck-/PDF-Bericht</span>
+      </div>
+
+      <div class="card">
+        <div class="grid-2" style="gap: 0.55rem;">
+          <div class="field-group">
+            <label for="inpWsName">Werkstatt / Name</label>
+            <input type="text" id="inpWsName" autocomplete="off" placeholder="z. B. Fahrradwerkstatt …" />
+          </div>
+          <div class="field-group">
+            <label for="inpWsStreet">Straße</label>
+            <input type="text" id="inpWsStreet" autocomplete="off" />
+          </div>
+          <div class="field-group">
+            <label for="inpWsCity">PLZ / Ort</label>
+            <input type="text" id="inpWsCity" autocomplete="off" />
+          </div>
+          <div class="field-group">
+            <label for="inpWsNumber">Kennziffer (optional)</label>
+            <input type="text" id="inpWsNumber" autocomplete="off" />
+          </div>
+          <div class="field-group">
+            <label for="inpWsPhone">Telefon</label>
+            <input type="text" id="inpWsPhone" autocomplete="off" />
+          </div>
+          <div class="field-group">
+            <label for="inpWsEmail">E-Mail</label>
+            <input type="text" id="inpWsEmail" autocomplete="off" />
+          </div>
+        </div>
+        <div class="field-group" style="margin-top: 0.6rem;">
+          <label for="inpNotes">Notizen (Auftrag, Arbeiten, Befund …)</label>
+          <textarea id="inpNotes" class="mono-area" rows="3" placeholder="Wird im Druck-/PDF-Bericht unter „Werkstatt-Notizen“ ausgegeben."></textarea>
+        </div>
+      </div>
+    </section>
+
+        <!-- ===================================================================== -->
+    <!-- TAB 6: WEBUSB, SNIFFER, PROTOKOLL & RE-ASSISTENT                        -->
+    <!-- ===================================================================== -->
+    <section id="tabUsb" class="tab-panel">
+      <div id="webusbWarning" class="banner-warn">
+        WebUSB ist in diesem Browser oder Kontext nicht verfügbar. Öffne die Seite auf einem <strong>Android-Smartphone in Chrome</strong> oder am Desktop über <strong>HTTPS</strong> bzw. <code>http://localhost</code>.
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">Live-Verbindung (LED Remote / Purion 200)</span>
+        </div>
+        <p id="deviceMeta" class="card-sub" style="margin: 0.2rem 0 0.6rem;">
+          BES3-Antrieb (inoffizielles Read-Only-Diagnose-Tool): USB-C-Datenkabel an die Buchse unter der Gummikappe der Bedieneinheit, E-Bike einschalten. Die App initialisiert die USB-MCSP-Bridge und liest über den MessageBus.
+        </p>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem;">
+          <button id="btnConnect" class="primary">Verbinden</button>
+          <button id="btnDisconnect" class="danger" disabled>Trennen</button>
+          <button id="btnPoll" disabled>Diagnose auslesen (BES3)</button>
+          <button id="btnResetReport" title="Alle Berichts- und Diagnosedaten leeren (neutraler Grundzustand, Verlauf bleibt)">Zurücksetzen</button>
+        </div>
+
+        <label class="checkbox-row" style="margin-top: 0.55rem;">
+          <input type="checkbox" id="chkBoschFilter" checked />
+          Nur BES3-Steuergeräte (USB Vendor-ID 0x108C) im Auswahlfenster anzeigen
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="card-top">
+          <span class="card-label">USB-Protokoll-Sniffer (TX / RX)</span>
+          <button id="btnClearLog" class="small" style="min-height: 34px; padding: 0.25rem 0.65rem; font-size: 0.78rem;">Leeren</button>
+        </div>
+
+        <form id="hexForm" class="hex-form" style="margin: 0.4rem 0;">
+          <input
+            type="text"
+            id="hexInput"
+            class="mono"
+            placeholder="Hex senden, z. B. 01 00 02 00"
+            autocomplete="off"
+          />
+          <button type="submit" id="btnSendHex" disabled>Senden</button>
+        </form>
+
+        <div id="logBox" class="log-box" aria-live="polite"></div>
+      </div>
+
+      <!-- Protokoll-Konfiguration -->
+      <details class="collapsible" id="protoDetails">
+        <summary>Protokoll-Konfiguration (Frame-Format &amp; Prüfsumme)</summary>
+        <div class="details-body">
+        <p class="hint" style="margin:0">
+          Framed-Modus: <code>[SYNC][CMD][LEN][PAYLOAD][CHKSUM]</code> – konfigurierbarer Roh-Parser für den
+          RE-Assistenten (Hex-Dumps offline analysieren). Für die Live-USB-Auslesung wird die echte
+          BES3-Protokolllogik aus <code>bes3.js</code> verwendet (MCSP-0x30-Frames, MessageBus-Adressen,
+          Protobuf – konfigurierbar im JSON-Dialog). Änderungen gelten für den Roh-Parser und werden gespeichert.
+        </p>
+          <div class="proto-grid">
+            <div class="field-group">
+              <label for="selFrameMode">Modus</label>
+              <select id="selFrameMode">
+                <option value="framed">framed (Sync + Länge + Prüfsumme)</option>
+                <option value="raw">raw (Paket = Frame, Legacy)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="selChecksum">Prüfsumme</label>
+              <select id="selChecksum">
+                <option value="sum8">sum8 (Byte-Summe)</option>
+                <option value="sum8inv">sum8 invertiert (Zweierkomplement)</option>
+                <option value="xor8">xor8</option>
+                <option value="crc8">CRC-8 (Poly 0x07)</option>
+                <option value="crc16ccitt">CRC-16/CCITT-FALSE</option>
+                <option value="crc16xmodem">CRC-16/XMODEM</option>
+                <option value="crc16modbus">CRC-16/MODBUS</option>
+                <option value="none">keine</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpSyncHex">Sync-Bytes (Hex)</label>
+              <input type="text" id="inpSyncHex" class="mono" value="02 41" autocomplete="off" />
+            </div>
+            <div class="field-group">
+              <label for="inpCmdOffset">CMD-Offset</label>
+              <input type="number" id="inpCmdOffset" min="0" max="8" value="2" />
+            </div>
+            <div class="field-group">
+              <label for="inpLenOffset">LEN-Offset</label>
+              <input type="number" id="inpLenOffset" min="0" max="8" value="3" />
+            </div>
+            <div class="field-group">
+              <label for="inpLenSize">LEN-Größe (Bytes)</label>
+              <input type="number" id="inpLenSize" min="1" max="4" value="1" />
+            </div>
+            <div class="field-group">
+              <label for="selLenUnit">LEN zählt</label>
+              <select id="selLenUnit">
+                <option value="payload">Payload</option>
+                <option value="frame">Gesamtframe</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpLenBias">LEN-Bias (abziehen)</label>
+              <input type="number" id="inpLenBias" value="0" />
+            </div>
+            <div class="field-group">
+              <label for="selCsumStart">Prüfsumme ab</label>
+              <select id="selCsumStart">
+                <option value="cmd">CMD-Byte</option>
+                <option value="sync">Sync (Byte 0)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpMaxFrame">Max. Framelänge</label>
+              <input type="number" id="inpMaxFrame" min="32" max="4096" value="512" />
+            </div>
+          </div>
+          <div class="toolbar">
+            <button id="btnProtoApply" class="primary">Anwenden &amp; speichern</button>
+            <button id="btnProtoJson">Protokoll &amp; Fehlercodes bearbeiten (JSON)</button>
+            <button id="btnProtoReset" class="danger">Zurücksetzen</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- RE-Assistent -->
+      <details class="collapsible" id="reDetails">
+        <summary>Hex-Dump analysieren (Reverse-Engineering-Assistent)</summary>
+        <div class="details-body">
+          <p class="hint" style="margin:0">
+            TX/RX-Hex-Log oder eine exportierte JSON-Session („JSON-Backup“) einfügen, Referenzwerte aus dem
+            realen Bike angeben (z.&nbsp;B. <em>„82 %, 48 Zyklen, 2.840 km, 625 Wh“</em>) – der Assistent sucht
+            8/16/32-Bit-Integer (Little- &amp; Big-Endian) mit Skalierung ×1000 … ×0.001 und schlägt Byte-Offsets
+            für die PROTOCOL_MAP vor. Der Snippet-Button kopiert das fertige Feld-Objekt.
+          </p>
+          <textarea id="reInput" class="mono-area" rows="7" placeholder="z. B.&#10;TX 01 00 02 00&#10;RX 02 41 21 0C 59 52 11 FD 13 88 30 00 01 68 8E 2E ...&#10;oder JSON: {&quot;usbLog&quot;:[{&quot;direction&quot;:&quot;RX&quot;,&quot;hex&quot;:&quot;02 41 …&quot;}]}"></textarea>
+          <div class="toolbar">
+            <input type="text" id="reRefs" placeholder="Referenzwerte, z. B. 82, 48, 2.840, 625" autocomplete="off" style="flex: 1 1 260px;" />
+            <button id="btnReRun" class="primary">Analyse starten</button>
+            <button id="btnReClear">Leeren</button>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chkReTx" />
+              TX einbeziehen
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chkReSigned" />
+              vorzeichenbehaftet
+            </label>
+            <label class="checkbox-row" title="Toleranz ±n bei der Rohwertsuche">
+              ±
+              <input type="number" id="inpReTol" min="0" max="5" value="0" style="width: 70px;" />
+            </label>
+          </div>
+          <p id="reSummary" class="re-summary"></p>
+          <div class="table-scroll">
+            <table class="data-table" id="reResults">
+              <thead>
+                <tr>
+                  <th class="num">Referenz</th>
+                  <th class="num">Wert</th>
+                  <th>Kodierung</th>
+                  <th>Bytes</th>
+                  <th>Frame / Zeile</th>
+                  <th class="num">Offset</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="reResultsBody"></tbody>
+            </table>
+          </div>
+          <div>
+            <div class="card-label" style="margin-bottom: 0.3rem;">ASCII-Kandidaten (Seriennummern)</div>
+            <div id="reStrings" class="re-strings"></div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <footer class="report-footer">
+      eBike Werkstatt-Diagnose (BES3) v1.4 · inoffizielles Read-Only-Tool, unabhängig und nicht kommerziell · keine Verbindung zur Robert Bosch GmbH · lokal gespeichert im Browser · Protokollbasis: bes3-workshop (MIT) & bosch-bes3-reader (MIT / Daten CC BY 4.0)
+    </footer>
+  </main>
+
+  <!-- Modal zum Bearbeiten der Berichtswerte -->
+  <dialog id="editDialog">
+    <form method="dialog" id="editForm">
+      <div class="modal-head">
+        <strong>Berichtswerte anpassen</strong>
+        <button type="button" id="btnCloseModal" style="min-height: 36px; padding: 0.25rem 0.7rem;">Schließen</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label for="inpBrand">Marke</label>
+          <input type="text" id="inpBrand" />
+        </div>
+        <div class="field-group">
+          <label for="inpModel">Modell (optional)</label>
+          <input type="text" id="inpModel" placeholder="z. B. Modellname" />
+        </div>
+        <div class="field-group">
+          <label for="inpDistance">Gesamtstrecke (km)</label>
+          <input type="number" step="0.01" id="inpDistance" />
+        </div>
+        <div class="field-group">
+          <label for="inpService">Serviceintervall verbleibend (km)</label>
+          <input type="number" step="1" id="inpService" />
+        </div>
+        <div class="field-group">
+          <label for="inpSoc">Ladezustand des Akkus (%)</label>
+          <input type="number" min="0" max="100" id="inpSoc" />
+        </div>
+        <div class="field-group">
+          <label for="inpSoh">Akku-Gesundheit / SoH (%, optional)</label>
+          <input type="number" min="0" max="100" id="inpSoh" placeholder="Leer lassen falls unbekannt" />
+        </div>
+        <div class="field-group">
+          <label for="inpCycles">Ladezyklen (optional)</label>
+          <input type="number" min="0" id="inpCycles" placeholder="Leer lassen falls unbekannt" />
+        </div>
+        <div class="field-group">
+          <label for="inpSoftware">Softwareversion / Hinweis</label>
+          <input type="text" id="inpSoftware" />
+        </div>
+        <div class="field-group">
+          <label for="inpErrors">Fehlerstatus</label>
+          <input type="text" id="inpErrors" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnCancelModal">Abbrechen</button>
+        <button type="submit" class="primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: PROTOCOL_MAP & Fehlercode-Texte als JSON bearbeiten -->
+  <dialog id="protoDialog">
+    <div class="modal-head">
+      <strong>Protokoll &amp; Fehlercodes bearbeiten</strong>
+      <button type="button" id="btnProtoClose" style="min-height: 36px; padding: 0.25rem 0.7rem;">Schließen</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint" style="margin:0">
+        PROTOCOL_MAP (Kommando-IDs, Byte-Offsets, Skalierungen) und Fehlercode-Klartexte direkt als JSON editieren.
+        Mit dem RE-Assistenten gefundene Offsets hier eintragen. Speicherung erfolgt im localStorage.
+      </p>
+      <div class="field-group">
+        <label for="protoMapJson">PROTOCOL_MAP (JSON)</label>
+        <textarea id="protoMapJson" class="mono-area" rows="14" spellcheck="false"></textarea>
+      </div>
+      <div class="field-group">
+        <label for="protoErrJson">Eigene/überschriebene Fehlercode-Texte (JSON, z. B. { "503": "…" })</label>
+        <textarea id="protoErrJson" class="mono-area" rows="5" spellcheck="false"></textarea>
+      </div>
+      <p id="protoDialogMsg" class="hint" style="margin:0;"></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="btnProtoSaveJson" class="primary">Übernehmen &amp; speichern</button>
+    </div>
+  </dialog>
+
+  <!-- Werkstatt-Prüfbericht: nur im Druck sichtbar (@media print) -->
+  <div id="printReport" aria-hidden="true"></div>
+
+  <script src="bes3.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
